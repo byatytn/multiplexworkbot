@@ -1,9 +1,11 @@
 # Environment
 .env
 
-# Firebase credentials (never commit this!)
+# Firebase credentials (never commit!)
 firebase_credentials.json
-*.json
+serviceAccountKey.json
+*service_account*.json
+*firebase*credentials*.json
 
 # Python
 __pycache__/
@@ -22,6 +24,9 @@ venv/
 env/
 .venv/
 .env/
+
+# Cache
+.pytest_cache/
 
 # IDEs
 .idea/
