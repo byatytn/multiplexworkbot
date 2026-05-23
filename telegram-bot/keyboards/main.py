@@ -41,7 +41,7 @@ def admin_start_keyboard() -> InlineKeyboardMarkup:
 
 
 def skip_comment_keyboard() -> InlineKeyboardMarkup:
-    """Shown during the comment step so users can skip it."""
+    """Comment step: Skip + Cancel."""
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -49,7 +49,47 @@ def skip_comment_keyboard() -> InlineKeyboardMarkup:
                     text="⏭ Пропустити",
                     callback_data="skip_comment",
                 )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Скасувати",
+                    callback_data="cancel_application",
+                )
+            ],
+        ]
+    )
+
+
+def cancel_keyboard() -> InlineKeyboardMarkup:
+    """Shown on every form step so the user can bail out at any time."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="❌ Скасувати",
+                    callback_data="cancel_application",
+                )
             ]
+        ]
+    )
+
+
+def retry_or_cancel_keyboard() -> InlineKeyboardMarkup:
+    """Shown after a submission error — let the user retry or give up."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔄 Спробувати знову",
+                    callback_data="retry_application",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Скасувати",
+                    callback_data="cancel_application",
+                )
+            ],
         ]
     )
 
@@ -78,7 +118,6 @@ def workers_list_keyboard(workers: list[dict], page: int) -> InlineKeyboardMarku
         for w in page_workers
     ]
 
-    # Pagination row
     nav = []
     if page > 0:
         nav.append(
@@ -95,10 +134,7 @@ def workers_list_keyboard(workers: list[dict], page: int) -> InlineKeyboardMarku
 
 
 def worker_detail_keyboard(worker_id: int, status: str) -> InlineKeyboardMarkup:
-    """
-    Keyboard below a full worker application view.
-    Shows Close or Reopen depending on current status.
-    """
+    """Keyboard below a full worker application view."""
     action_button = (
         InlineKeyboardButton(
             text="✅ Закрити заявку",
