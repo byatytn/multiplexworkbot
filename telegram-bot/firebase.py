@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import asyncio
 from datetime import datetime
 from functools import partial
@@ -15,24 +16,56 @@ from config import (
     COUNTERS_DOC,
 )
 
+logger = logging.getLogger(__name__)
+
 _db = None
 
 
 # ---------------------------------------------------------------------------
-# Initialization
+# Initialization & validation
 # ---------------------------------------------------------------------------
+
+def _build_credentials() -> credentials.Certificate:
+    """
+    Build Firebase credentials from env var (JSON string) or file path.
+    Raises a clear ValueError if the credentials are missing or malformed.
+    """
+    creds_json = os.getenv("FIREBASE_CREDENTIALS_JSON", "").strip()
+
+    if creds_json:
+        try:
+            cred_dict = json.loads(creds_json)
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                "FIREBASE_CREDENTIALS_JSON is not valid JSON.\n"
+                f"JSON error: {e}\n"
+                "Tip: paste the entire contents of your Firebase service account key file "
+                "as a single line with no extra spaces."
+            ) from e
+
+        if cred_dict.get("type") != "service_account":
+            raise ValueError(
+                'FIREBASE_CREDENTIALS_JSON is missing "type": "service_account".\n'
+                "Make sure you downloaded the correct file: Firebase Console → "
+                "Project Settings → Service Accounts → Generate new private key."
+            )
+        return credentials.Certificate(cred_dict)
+
+    # Fall back to a file on disk (local dev)
+    if not os.path.exists(FIREBASE_CREDENTIALS_PATH):
+        raise FileNotFoundError(
+            f"Firebase credentials file not found: {FIREBASE_CREDENTIALS_PATH}\n"
+            "Set FIREBASE_CREDENTIALS_JSON environment variable or provide the file."
+        )
+    return credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
+
 
 def _init_firebase() -> firestore.Client:
     global _db
     if _db is not None:
         return _db
 
-    creds_json = os.getenv("FIREBASE_CREDENTIALS_JSON")
-    if creds_json:
-        cred_dict = json.loads(creds_json)
-        cred = credentials.Certificate(cred_dict)
-    else:
-        cred = credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
+    cred = _build_credentials()
 
     if not firebase_admin._apps:
         firebase_admin.initialize_app(cred)
@@ -45,6 +78,28 @@ def get_db() -> firestore.Client:
     return _init_firebase()
 
 
+def validate_connection() -> bool:
+    """
+    Call this on bot startup to eagerly validate credentials and connectivity.
+    Returns True on success, False on failure (logs the full error).
+    """
+    try:
+        db = get_db()
+        # Do a lightweight read to confirm network access
+        list(db.collection(ADMINS_COLLECTION).limit(1).stream())
+        logger.info("✅ Firebase connected successfully.")
+        return True
+    except Exception as e:
+        logger.error(
+            "❌ Firebase connection FAILED: %s\n"
+            "Check that FIREBASE_CREDENTIALS_JSON contains the full service account JSON "
+            "with \"type\": \"service_account\".",
+            e,
+            exc_info=True,
+        )
+        return False
+
+
 async def _run(func, *args, **kwargs):
     """Run a blocking Firestore call in a thread-pool executor."""
     loop = asyncio.get_event_loop()
@@ -52,13 +107,13 @@ async def _run(func, *args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# Auto-increment counter  (uses firestore.transactional correctly)
+# Auto-increment counter
 # ---------------------------------------------------------------------------
 
 def _next_worker_id(db: firestore.Client) -> int:
     """
     Atomically increment the workers counter and return the new value.
-    Uses firestore.transactional so concurrent submissions never get the same ID.
+    Uses @firestore.transactional so concurrent submissions never get the same ID.
     """
     meta_ref = db.collection(META_COLLECTION).document(COUNTERS_DOC)
 
@@ -75,13 +130,8 @@ def _next_worker_id(db: firestore.Client) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Admins  (supports both telegramId and telegram_id field names)
+# Admins
 # ---------------------------------------------------------------------------
-
-def _resolve_telegram_id(doc: dict) -> int | None:
-    """Return the admin's Telegram ID regardless of which field name was used."""
-    return doc.get("telegramId") or doc.get("telegram_id")
-
 
 async def get_all_admins() -> list[dict]:
     db = get_db()
@@ -104,25 +154,28 @@ async def add_admin(telegram_id: int, name: str) -> None:
 
 
 async def is_admin(telegram_id: int) -> bool:
-    """Check whether a given Telegram user is registered as an admin."""
-    db = get_db()
+    """
+    Returns True if the user is a registered admin.
+    Returns False (never raises) if Firebase is unavailable.
+    """
+    try:
+        db = get_db()
 
-    def _check():
-        doc = db.collection(ADMINS_COLLECTION).document(str(telegram_id)).get()
-        return doc.exists
+        def _check():
+            doc = db.collection(ADMINS_COLLECTION).document(str(telegram_id)).get()
+            return doc.exists
 
-    return await _run(_check)
+        return await _run(_check)
+    except Exception as e:
+        logger.error("is_admin check failed for %s: %s", telegram_id, e)
+        return False
 
 
 # ---------------------------------------------------------------------------
-# Workers  (camelCase fields, numeric IDs, status)
+# Workers
 # ---------------------------------------------------------------------------
 
 async def save_worker(data: dict) -> int:
-    """
-    Save a new worker application with an auto-incremented numeric ID.
-    Returns the numeric worker ID.
-    """
     db = get_db()
 
     def _save():
@@ -145,7 +198,6 @@ async def save_worker(data: dict) -> int:
 
 
 async def get_worker(worker_id: int) -> dict | None:
-    """Fetch a single worker document by its numeric ID."""
     db = get_db()
 
     def _get():
@@ -156,7 +208,6 @@ async def get_worker(worker_id: int) -> dict | None:
 
 
 async def get_all_workers() -> list[dict]:
-    """Fetch all workers sorted by workerId descending (newest first)."""
     db = get_db()
 
     def _fetch():
@@ -171,7 +222,6 @@ async def get_all_workers() -> list[dict]:
 
 
 async def update_worker_status(worker_id: int, status: str) -> None:
-    """Update a worker's status ('open' or 'closed'). Never deletes the document."""
     db = get_db()
 
     def _update():
