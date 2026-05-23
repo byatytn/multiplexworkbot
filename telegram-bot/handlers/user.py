@@ -9,10 +9,12 @@ from aiogram.fsm.context import FSMContext
 from firebase import is_admin
 from keyboards import (
     start_keyboard,
-    admin_start_keyboard,
+    admin_reply_keyboard,
+    remove_reply_keyboard,
     cancel_keyboard,
     skip_comment_keyboard,
     retry_or_cancel_keyboard,
+    ADMIN_BTN_APPLICATIONS,
 )
 from services import submit_application, notify_admins
 from states import ApplicationForm
@@ -20,19 +22,24 @@ from states import ApplicationForm
 logger = logging.getLogger(__name__)
 router = Router()
 
-# Session abandon timeout (30 minutes)
-SESSION_TIMEOUT: int = 30 * 60
+SESSION_TIMEOUT: int = 30 * 60  # 30 minutes
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _is_timed_out(state_data: dict) -> bool:
+    started_at = state_data.get("started_at")
+    return started_at is not None and (time.time() - started_at) > SESSION_TIMEOUT
+
+
 async def _send_start_menu(message: Message, user_id: int) -> None:
     """
-    Show the welcome message.
-    Falls back to the regular keyboard if the Firebase admin check fails —
-    so /start always works even when Firebase is temporarily unavailable.
+    Show welcome message.
+    Admins get the permanent reply keyboard.
+    Regular users get the reply keyboard removed (clean UI).
+    Falls back gracefully if Firebase is unavailable.
     """
     try:
         user_is_admin = await is_admin(user_id)
@@ -40,7 +47,12 @@ async def _send_start_menu(message: Message, user_id: int) -> None:
         logger.error("Admin check failed for user %s: %s", user_id, e)
         user_is_admin = False
 
-    keyboard = admin_start_keyboard() if user_is_admin else start_keyboard()
+    if user_is_admin:
+        reply_kb = admin_reply_keyboard()
+        logger.info("Sending admin start menu to user_id=%s", user_id)
+    else:
+        reply_kb = remove_reply_keyboard()
+        logger.info("Sending user start menu to user_id=%s", user_id)
 
     await message.answer(
         "🎬 <b>Ласкаво просимо до Multiplex Cinema!</b>\n\n"
@@ -49,26 +61,23 @@ async def _send_start_menu(message: Message, user_id: int) -> None:
         "ми раді почути від вас!\n\n"
         "Натисніть кнопку нижче, щоб подати заявку. 👇",
         parse_mode="HTML",
-        reply_markup=keyboard,
+        reply_markup=reply_kb,
+    )
+    # Always show the apply inline button after the welcome text
+    await message.answer(
+        "👇 Оберіть дію:",
+        reply_markup=start_keyboard(),
     )
 
 
-def _is_timed_out(state_data: dict) -> bool:
-    started_at = state_data.get("started_at")
-    if started_at is None:
-        return False
-    return (time.time() - started_at) > SESSION_TIMEOUT
-
-
 # ---------------------------------------------------------------------------
-# /start  — always resets any active FSM state
+# /start — always resets FSM
 # ---------------------------------------------------------------------------
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     user_id = message.from_user.id  # type: ignore[union-attr]
-    text = message.text or ""
-    logger.info("➡️  /start from user_id=%s text=%r", user_id, text)
+    logger.info("➡️  /start from user_id=%s", user_id)
 
     current_state = await state.get_state()
     if current_state is not None:
@@ -88,8 +97,7 @@ async def cancel_application(callback: CallbackQuery, state: FSMContext) -> None
     await state.clear()
     await callback.answer()
     await callback.message.answer(  # type: ignore[union-attr]
-        "❌ <b>Заявку скасовано.</b>\n\n"
-        "Ви можете повернутися та подати заявку у будь-який час.",
+        "❌ <b>Заявку скасовано.</b>\n\nВи можете повернутися та подати заявку у будь-який час.",
         parse_mode="HTML",
         reply_markup=start_keyboard(),
     )
@@ -107,8 +115,7 @@ async def retry_application(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(ApplicationForm.full_name)
     await state.update_data(started_at=time.time())
     await callback.message.answer(  # type: ignore[union-attr]
-        "📝 <b>Давайте заповнимо вашу анкету!</b>\n\n"
-        "Будь ласка, введіть ваше <b>повне ім'я</b> (ПІБ):",
+        "📝 <b>Давайте заповнимо вашу анкету!</b>\n\nБудь ласка, введіть ваше <b>повне ім'я</b> (ПІБ):",
         parse_mode="HTML",
         reply_markup=cancel_keyboard(),
     )
@@ -126,8 +133,7 @@ async def start_application(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(ApplicationForm.full_name)
     await state.update_data(started_at=time.time())
     await callback.message.answer(  # type: ignore[union-attr]
-        "📝 <b>Давайте заповнимо вашу анкету!</b>\n\n"
-        "Будь ласка, введіть ваше <b>повне ім'я</b> (ПІБ):",
+        "📝 <b>Давайте заповнимо вашу анкету!</b>\n\nБудь ласка, введіть ваше <b>повне ім'я</b> (ПІБ):",
         parse_mode="HTML",
         reply_markup=cancel_keyboard(),
     )
@@ -139,16 +145,12 @@ async def start_application(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(ApplicationForm.full_name)
 async def process_full_name(message: Message, state: FSMContext) -> None:
-    logger.info("👤 full_name input from user_id=%s: %r", message.from_user.id, message.text)  # type: ignore[union-attr]
-    data = await state.get_data()
+    user_id = message.from_user.id  # type: ignore[union-attr]
+    logger.info("👤 full_name from user_id=%s: %r", user_id, message.text)
 
-    if _is_timed_out(data):
+    if _is_timed_out(await state.get_data()):
         await state.clear()
-        await message.answer(
-            "⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.",
-            parse_mode="HTML",
-            reply_markup=start_keyboard(),
-        )
+        await message.answer("⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.", parse_mode="HTML", reply_markup=start_keyboard())
         return
 
     name = (message.text or "").strip()
@@ -159,8 +161,7 @@ async def process_full_name(message: Message, state: FSMContext) -> None:
     await state.update_data(full_name=name)
     await state.set_state(ApplicationForm.age)
     await message.answer(
-        f"👍 Приємно познайомитися, <b>{name}</b>!\n\n"
-        "🎂 Скільки вам років? Будь ласка, введіть ваш <b>вік</b>:",
+        f"👍 Приємно познайомитися, <b>{name}</b>!\n\n🎂 Скільки вам років? Введіть ваш <b>вік</b>:",
         parse_mode="HTML",
         reply_markup=cancel_keyboard(),
     )
@@ -172,16 +173,12 @@ async def process_full_name(message: Message, state: FSMContext) -> None:
 
 @router.message(ApplicationForm.age)
 async def process_age(message: Message, state: FSMContext) -> None:
-    logger.info("🎂 age input from user_id=%s: %r", message.from_user.id, message.text)  # type: ignore[union-attr]
-    data = await state.get_data()
+    user_id = message.from_user.id  # type: ignore[union-attr]
+    logger.info("🎂 age from user_id=%s: %r", user_id, message.text)
 
-    if _is_timed_out(data):
+    if _is_timed_out(await state.get_data()):
         await state.clear()
-        await message.answer(
-            "⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.",
-            parse_mode="HTML",
-            reply_markup=start_keyboard(),
-        )
+        await message.answer("⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.", parse_mode="HTML", reply_markup=start_keyboard())
         return
 
     raw = (message.text or "").strip()
@@ -197,8 +194,7 @@ async def process_age(message: Message, state: FSMContext) -> None:
     await state.update_data(age=age)
     await state.set_state(ApplicationForm.phone)
     await message.answer(
-        "📞 Будь ласка, введіть ваш <b>номер телефону</b>\n"
-        "Наприклад: <code>+380XXXXXXXXX</code>",
+        "📞 Будь ласка, введіть ваш <b>номер телефону</b>\nНаприклад: <code>+380XXXXXXXXX</code>",
         parse_mode="HTML",
         reply_markup=cancel_keyboard(),
     )
@@ -210,16 +206,12 @@ async def process_age(message: Message, state: FSMContext) -> None:
 
 @router.message(ApplicationForm.phone)
 async def process_phone(message: Message, state: FSMContext) -> None:
-    logger.info("📞 phone input from user_id=%s: %r", message.from_user.id, message.text)  # type: ignore[union-attr]
-    data = await state.get_data()
+    user_id = message.from_user.id  # type: ignore[union-attr]
+    logger.info("📞 phone from user_id=%s: %r", user_id, message.text)
 
-    if _is_timed_out(data):
+    if _is_timed_out(await state.get_data()):
         await state.clear()
-        await message.answer(
-            "⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.",
-            parse_mode="HTML",
-            reply_markup=start_keyboard(),
-        )
+        await message.answer("⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.", parse_mode="HTML", reply_markup=start_keyboard())
         return
 
     phone = (message.text or "").strip()
@@ -230,8 +222,7 @@ async def process_phone(message: Message, state: FSMContext) -> None:
     await state.update_data(phone=phone)
     await state.set_state(ApplicationForm.comment)
     await message.answer(
-        "💬 Хочете щось додати? Введіть короткий <b>коментар</b>\n"
-        "або натисніть «Пропустити»:",
+        "💬 Хочете щось додати? Введіть короткий <b>коментар</b> або натисніть «Пропустити»:",
         parse_mode="HTML",
         reply_markup=skip_comment_keyboard(),
     )
@@ -255,15 +246,10 @@ async def skip_comment(callback: CallbackQuery, state: FSMContext, bot: Bot) -> 
 @router.message(ApplicationForm.comment)
 async def process_comment(message: Message, state: FSMContext, bot: Bot) -> None:
     logger.info("💬 comment from user_id=%s", message.from_user.id)  # type: ignore[union-attr]
-    data = await state.get_data()
 
-    if _is_timed_out(data):
+    if _is_timed_out(await state.get_data()):
         await state.clear()
-        await message.answer(
-            "⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.",
-            parse_mode="HTML",
-            reply_markup=start_keyboard(),
-        )
+        await message.answer("⏱ <b>Час сесії вичерпано.</b>\n\nБудь ласка, почніть заново.", parse_mode="HTML", reply_markup=start_keyboard())
         return
 
     await state.update_data(comment=(message.text or "").strip())
@@ -281,7 +267,6 @@ async def _finalize_application(
     telegram_user_id: int,
 ) -> None:
     data = await state.get_data()
-
     try:
         worker_id = await submit_application(
             full_name=data["full_name"],
@@ -290,41 +275,41 @@ async def _finalize_application(
             comment=data.get("comment", ""),
             telegram_user_id=telegram_user_id,
         )
-
-        # Clear state before sending confirmation — keeps user unblocked on any error below
         await state.clear()
-
         await message.answer(
             f"✅ <b>Дякуємо! Вашу заявку №{worker_id} надіслано 🎬</b>\n\n"
-            "Наша команда розгляне її та зв'яжеться з вами найближчим часом. "
-            "Бажаємо успіху! 🍿",
+            "Наша команда розгляне її та зв'яжеться з вами найближчим часом. Бажаємо успіху! 🍿",
             parse_mode="HTML",
         )
         logger.info("✅ Application #%s submitted by user_id=%s", worker_id, telegram_user_id)
-
         try:
             await notify_admins(bot, worker_id)
-        except Exception as notify_err:
-            logger.error("Admin notification failed for worker #%s: %s", worker_id, notify_err)
-
+        except Exception as e:
+            logger.error("Admin notification failed for worker #%s: %s", worker_id, e)
     except Exception as err:
         await state.clear()
         logger.error("Submission failed for user_id=%s: %s", telegram_user_id, err, exc_info=True)
         await message.answer(
-            "⚠️ <b>Під час надсилання заявки сталася помилка.</b>\n"
-            "Будь ласка, спробуйте ще раз.",
+            "⚠️ <b>Під час надсилання заявки сталася помилка.</b>\nБудь ласка, спробуйте ще раз.",
             parse_mode="HTML",
             reply_markup=retry_or_cancel_keyboard(),
         )
 
 
 # ---------------------------------------------------------------------------
-# Catch-all: unexpected input during form (stickers, photos, etc.)
+# Catch-all: unexpected input during FSM (stickers, photos, etc.)
 # ---------------------------------------------------------------------------
 
 @router.message(StateFilter(ApplicationForm))
 async def handle_unexpected_input(message: Message) -> None:
-    logger.info("⚠️ Unexpected input in FSM from user_id=%s: type=%s", message.from_user.id, message.content_type)  # type: ignore[union-attr]
+    # Ignore the persistent admin button if pressed during the form
+    if message.text == ADMIN_BTN_APPLICATIONS:
+        await message.answer(
+            "⚠️ Ви зараз заповнюєте анкету. Спочатку завершіть або скасуйте її.",
+            reply_markup=cancel_keyboard(),
+        )
+        return
+    logger.info("⚠️ Unexpected FSM input from user_id=%s type=%s", message.from_user.id, message.content_type)  # type: ignore[union-attr]
     await message.answer(
         "⚠️ Будь ласка, надішліть текстову відповідь або скористайтеся кнопками нижче.",
         reply_markup=cancel_keyboard(),
