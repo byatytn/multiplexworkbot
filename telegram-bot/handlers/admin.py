@@ -1,90 +1,198 @@
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
-from firebase import get_all_applications, get_application
-from keyboards import applications_list_keyboard, application_detail_keyboard
+
+from firebase import get_all_workers, get_worker, update_worker_status, is_admin
+from keyboards import workers_list_keyboard, worker_detail_keyboard
 
 router = Router()
 
+STATUS_LABELS = {
+    "open": "🟢 Відкрита",
+    "closed": "🔴 Закрита",
+}
+
+
+def _worker_detail_text(worker: dict) -> str:
+    """Build the full application detail message."""
+    worker_id = worker["workerId"]
+    comment_text = worker.get("comment") or "—"
+    status_label = STATUS_LABELS.get(worker.get("status", "open"), "🟢 Відкрита")
+
+    return (
+        f"📋 <b>Заявка на роботу #{worker_id}</b>\n\n"
+        f"👤 <b>ПІБ:</b> {worker['fullName']}\n"
+        f"🎂 <b>Вік:</b> {worker['age']}\n"
+        f"📞 <b>Телефон:</b> {worker['phone']}\n"
+        f"💬 <b>Коментар:</b> {comment_text}\n"
+        f"📌 <b>Статус:</b> {status_label}\n\n"
+        f"🕐 <b>Надіслано:</b> {worker['createdAt']}"
+    )
+
 
 # ---------------------------------------------------------------------------
-# /applications — list all submitted applications (admin only)
+# Guard — check admin access before showing the panel
+# ---------------------------------------------------------------------------
+
+async def _check_admin(telegram_id: int, message_or_callback) -> bool:
+    """Return True if user is an admin, otherwise send an access-denied reply."""
+    if await is_admin(telegram_id):
+        return True
+
+    text = "⛔️ У вас немає доступу до цієї функції."
+    if isinstance(message_or_callback, Message):
+        await message_or_callback.answer(text)
+    else:
+        await message_or_callback.answer(text, show_alert=True)
+    return False
+
+
+# ---------------------------------------------------------------------------
+# /applications command — shortcut to the applications list
 # ---------------------------------------------------------------------------
 
 @router.message(Command("applications"))
 async def cmd_applications(message: Message) -> None:
-    """Show all submitted applications as inline buttons."""
-    applications = await get_all_applications()
+    if not await _check_admin(message.from_user.id, message):  # type: ignore[union-attr]
+        return
 
-    if not applications:
+    workers = await get_all_workers()
+
+    if not workers:
         await message.answer("📭 Заявок ще не надходило.")
         return
 
     await message.answer(
-        f"📋 <b>Усі заявки</b> ({len(applications)} загалом)\n\n"
+        f"📂 <b>Усі заявки</b> — {len(workers)} загалом\n"
         "Оберіть кандидата, щоб переглянути деталі:",
         parse_mode="HTML",
-        reply_markup=applications_list_keyboard(applications),
+        reply_markup=workers_list_keyboard(workers, page=0),
     )
 
 
 # ---------------------------------------------------------------------------
-# Callback — view a specific application by ID
+# Callback — paginated applications list  (apps_page:<n>)
 # ---------------------------------------------------------------------------
 
-@router.callback_query(F.data.startswith("view_app:"))
-async def view_application(callback: CallbackQuery) -> None:
-    """Fetch and display the full details of a specific application."""
-    await callback.answer()
-
-    application_id = callback.data.split(":", 1)[1]  # type: ignore[union-attr]
-    application = await get_application(application_id)
-
-    if not application:
-        await callback.message.answer(  # type: ignore[union-attr]
-            "⚠️ Заявку не знайдено. Можливо, її було видалено."
-        )
+@router.callback_query(F.data.startswith("apps_page:"))
+async def show_applications_page(callback: CallbackQuery) -> None:
+    if not await _check_admin(callback.from_user.id, callback):
         return
 
-    comment_text = application.get("comment") or "—"
+    page = int(callback.data.split(":")[1])  # type: ignore[union-attr]
+    workers = await get_all_workers()
+
+    if not workers:
+        await callback.message.answer("📭 Заявок ще не надходило.")  # type: ignore[union-attr]
+        await callback.answer()
+        return
+
     text = (
-        "📋 <b>Деталі заявки</b>\n\n"
-        f"👤 <b>ПІБ:</b> {application['full_name']}\n"
-        f"🎂 <b>Вік:</b> {application['age']}\n"
-        f"📞 <b>Телефон:</b> {application['phone']}\n"
-        f"💬 <b>Коментар:</b> {comment_text}\n\n"
-        f"🆔 <b>ID заявки:</b> <code>{application_id}</code>\n"
-        f"🕐 <b>Надіслано:</b> {application['created_at']}\n"
-        f"🔗 <b>Telegram ID користувача:</b> <code>{application['telegram_user_id']}</code>"
+        f"📂 <b>Усі заявки</b> — {len(workers)} загалом\n"
+        "Оберіть кандидата, щоб переглянути деталі:"
     )
 
-    await callback.message.answer(  # type: ignore[union-attr]
-        text=text,
-        parse_mode="HTML",
-        reply_markup=application_detail_keyboard(application_id),
-    )
+    try:
+        await callback.message.edit_text(  # type: ignore[union-attr]
+            text=text,
+            parse_mode="HTML",
+            reply_markup=workers_list_keyboard(workers, page),
+        )
+    except Exception:
+        await callback.message.answer(  # type: ignore[union-attr]
+            text=text,
+            parse_mode="HTML",
+            reply_markup=workers_list_keyboard(workers, page),
+        )
 
-
-# ---------------------------------------------------------------------------
-# Callback — go back to full applications list
-# ---------------------------------------------------------------------------
-
-@router.callback_query(F.data == "list_applications")
-async def list_applications_callback(callback: CallbackQuery) -> None:
-    """Re-fetch and re-display the applications list."""
     await callback.answer()
 
-    applications = await get_all_applications()
 
-    if not applications:
-        await callback.message.answer(  # type: ignore[union-attr]
-            "📭 Заявок ще не надходило."
-        )
+# ---------------------------------------------------------------------------
+# Callback — view a specific worker  (view_worker:<id>)
+# ---------------------------------------------------------------------------
+
+@router.callback_query(F.data.startswith("view_worker:"))
+async def view_worker(callback: CallbackQuery) -> None:
+    if not await _check_admin(callback.from_user.id, callback):
         return
 
-    await callback.message.answer(  # type: ignore[union-attr]
-        f"📋 <b>Усі заявки</b> ({len(applications)} загалом)\n\n"
-        "Оберіть кандидата, щоб переглянути деталі:",
-        parse_mode="HTML",
-        reply_markup=applications_list_keyboard(applications),
-    )
+    worker_id = int(callback.data.split(":")[1])  # type: ignore[union-attr]
+    worker = await get_worker(worker_id)
+
+    if not worker:
+        await callback.answer("⚠️ Заявку не знайдено.", show_alert=True)
+        return
+
+    try:
+        await callback.message.edit_text(  # type: ignore[union-attr]
+            text=_worker_detail_text(worker),
+            parse_mode="HTML",
+            reply_markup=worker_detail_keyboard(worker_id, worker.get("status", "open")),
+        )
+    except Exception:
+        await callback.message.answer(  # type: ignore[union-attr]
+            text=_worker_detail_text(worker),
+            parse_mode="HTML",
+            reply_markup=worker_detail_keyboard(worker_id, worker.get("status", "open")),
+        )
+
+    await callback.answer()
+
+
+# ---------------------------------------------------------------------------
+# Callback — close application  (close_worker:<id>)
+# ---------------------------------------------------------------------------
+
+@router.callback_query(F.data.startswith("close_worker:"))
+async def close_worker(callback: CallbackQuery) -> None:
+    if not await _check_admin(callback.from_user.id, callback):
+        return
+
+    worker_id = int(callback.data.split(":")[1])  # type: ignore[union-attr]
+    await update_worker_status(worker_id, "closed")
+
+    worker = await get_worker(worker_id)
+    if not worker:
+        await callback.answer("⚠️ Заявку не знайдено.", show_alert=True)
+        return
+
+    try:
+        await callback.message.edit_text(  # type: ignore[union-attr]
+            text=_worker_detail_text(worker),
+            parse_mode="HTML",
+            reply_markup=worker_detail_keyboard(worker_id, "closed"),
+        )
+    except Exception:
+        pass
+
+    await callback.answer("✅ Заявку закрито", show_alert=False)
+
+
+# ---------------------------------------------------------------------------
+# Callback — reopen application  (reopen_worker:<id>)
+# ---------------------------------------------------------------------------
+
+@router.callback_query(F.data.startswith("reopen_worker:"))
+async def reopen_worker(callback: CallbackQuery) -> None:
+    if not await _check_admin(callback.from_user.id, callback):
+        return
+
+    worker_id = int(callback.data.split(":")[1])  # type: ignore[union-attr]
+    await update_worker_status(worker_id, "open")
+
+    worker = await get_worker(worker_id)
+    if not worker:
+        await callback.answer("⚠️ Заявку не знайдено.", show_alert=True)
+        return
+
+    try:
+        await callback.message.edit_text(  # type: ignore[union-attr]
+            text=_worker_detail_text(worker),
+            parse_mode="HTML",
+            reply_markup=worker_detail_keyboard(worker_id, "open"),
+        )
+    except Exception:
+        pass
+
+    await callback.answer("🔓 Заявку відкрито", show_alert=False)

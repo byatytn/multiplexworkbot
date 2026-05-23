@@ -1,4 +1,4 @@
-from firebase import save_application
+from firebase import save_worker
 
 
 async def submit_application(
@@ -7,17 +7,17 @@ async def submit_application(
     phone: str,
     comment: str,
     telegram_user_id: int,
-) -> str:
+) -> int:
     """
-    Persist a new job application to Firestore.
-    Returns the generated application_id.
+    Persist a new job application to the Workers Firestore collection.
+    Returns the auto-incremented numeric worker ID.
     """
     data = {
-        "full_name": full_name,
+        "fullName": full_name,
         "age": age,
         "phone": phone,
         "comment": comment,
-        "telegram_user_id": telegram_user_id,
+        "telegramUserId": telegram_user_id,
     }
-    application_id = await save_application(data)
-    return application_id
+    worker_id = await save_worker(data)
+    return worker_id

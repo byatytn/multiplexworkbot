@@ -13,7 +13,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import BOT_TOKEN
-from handlers import start_router, application_router, admin_router
+from handlers import user_router, admin_router
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -37,13 +37,12 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
 
-    # MemoryStorage is fine for FSM in this use-case.
-    # Swap for RedisStorage for production persistence across restarts.
+    # MemoryStorage is fine for FSM here.
+    # Swap for RedisStorage for persistence across restarts.
     dp = Dispatcher(storage=MemoryStorage())
 
-    # Register routers (order matters for priority)
-    dp.include_router(start_router)
-    dp.include_router(application_router)
+    # Register routers — user first, then admin
+    dp.include_router(user_router)
     dp.include_router(admin_router)
 
     logger.info("🎬 Multiplex Recruitment Bot is starting…")
