@@ -10,7 +10,6 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 
 from config import (
-    FIREBASE_CREDENTIALS_PATH,
     ADMINS_COLLECTION,
     WORKERS_COLLECTION,
     META_COLLECTION,
@@ -26,47 +25,15 @@ _db = None
 # Credentials builder
 # ---------------------------------------------------------------------------
 
-def _build_credentials() -> credentials.Certificate:
-    creds_json = os.getenv("FIREBASE_CREDENTIALS_JSON", "").strip()
+def _build_credentials():
+    firebase_json = os.getenv("FIREBASE_CREDENTIALS")
 
-    if creds_json:
-        logger.debug("FIREBASE_CREDENTIALS_JSON length: %d chars", len(creds_json))
-        try:
-            cred_dict = json.loads(creds_json)
-        except json.JSONDecodeError as e:
-            snippet = creds_json[:120].replace("\n", "\\n")
-            raise ValueError(
-                f"FIREBASE_CREDENTIALS_JSON is not valid JSON.\n"
-                f"JSON error: {e}\n"
-                f"First 120 chars: {snippet!r}"
-            ) from e
+    if not firebase_json:
+        raise Exception("FIREBASE_CREDENTIALS variable is missing")
 
-        actual_type = cred_dict.get("type", "<missing>")
-        if actual_type != "service_account":
-            raise ValueError(
-                f'FIREBASE_CREDENTIALS_JSON has "type": "{actual_type}" '
-                f'but must be "service_account".\n'
-                "Fix: Firebase Console → Project Settings → Service Accounts → "
-                "Generate new private key → copy full JSON."
-            )
+    cred_dict = json.loads(firebase_json)
 
-        missing = [f for f in ("project_id", "private_key", "client_email") if not cred_dict.get(f)]
-        if missing:
-            raise ValueError(f"FIREBASE_CREDENTIALS_JSON is missing fields: {missing}")
-
-        logger.info(
-            "Firebase credentials loaded from env — project_id=%s  client_email=%s",
-            cred_dict.get("project_id"),
-            cred_dict.get("client_email"),
-        )
-        return credentials.Certificate(cred_dict)
-
-    if not os.path.exists(FIREBASE_CREDENTIALS_PATH):
-        raise FileNotFoundError(
-            f"Firebase credentials file not found: '{FIREBASE_CREDENTIALS_PATH}'"
-        )
-    logger.info("Firebase credentials loaded from file: %s", FIREBASE_CREDENTIALS_PATH)
-    return credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
+    return credentials.Certificate(cred_dict)
 
 
 # ---------------------------------------------------------------------------
