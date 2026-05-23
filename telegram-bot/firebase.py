@@ -52,17 +52,17 @@ async def _run(func, *args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# Auto-increment counter
+# Auto-increment counter  (uses firestore.transactional correctly)
 # ---------------------------------------------------------------------------
 
 def _next_worker_id(db: firestore.Client) -> int:
     """
     Atomically increment the workers counter and return the new value.
-    Uses a Firestore transaction so concurrent submissions don't collide.
+    Uses firestore.transactional so concurrent submissions never get the same ID.
     """
     meta_ref = db.collection(META_COLLECTION).document(COUNTERS_DOC)
 
-    @db.transaction()
+    @firestore.transactional
     def _increment(transaction):
         snap = meta_ref.get(transaction=transaction)
         current = snap.get("workersCount") if snap.exists else 0
@@ -70,12 +70,18 @@ def _next_worker_id(db: firestore.Client) -> int:
         transaction.set(meta_ref, {"workersCount": new_id}, merge=True)
         return new_id
 
-    return _increment()
+    transaction = db.transaction()
+    return _increment(transaction)
 
 
 # ---------------------------------------------------------------------------
-# Admins  (field: telegramId, name)
+# Admins  (supports both telegramId and telegram_id field names)
 # ---------------------------------------------------------------------------
+
+def _resolve_telegram_id(doc: dict) -> int | None:
+    """Return the admin's Telegram ID regardless of which field name was used."""
+    return doc.get("telegramId") or doc.get("telegram_id")
+
 
 async def get_all_admins() -> list[dict]:
     db = get_db()
@@ -150,9 +156,7 @@ async def get_worker(worker_id: int) -> dict | None:
 
 
 async def get_all_workers() -> list[dict]:
-    """
-    Fetch all workers sorted by workerId descending (newest first).
-    """
+    """Fetch all workers sorted by workerId descending (newest first)."""
     db = get_db()
 
     def _fetch():
