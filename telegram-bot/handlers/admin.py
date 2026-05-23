@@ -17,12 +17,12 @@ async def cmd_applications(message: Message) -> None:
     applications = await get_all_applications()
 
     if not applications:
-        await message.answer("📭 No applications have been submitted yet.")
+        await message.answer("📭 Заявок ще не надходило.")
         return
 
     await message.answer(
-        f"📋 <b>All Applications</b> ({len(applications)} total)\n\n"
-        "Select a candidate to view their details:",
+        f"📋 <b>Усі заявки</b> ({len(applications)} загалом)\n\n"
+        "Оберіть кандидата, щоб переглянути деталі:",
         parse_mode="HTML",
         reply_markup=applications_list_keyboard(applications),
     )
@@ -42,20 +42,20 @@ async def view_application(callback: CallbackQuery) -> None:
 
     if not application:
         await callback.message.answer(  # type: ignore[union-attr]
-            "⚠️ Application not found. It may have been deleted."
+            "⚠️ Заявку не знайдено. Можливо, її було видалено."
         )
         return
 
     comment_text = application.get("comment") or "—"
     text = (
-        "📋 <b>Job Application Details</b>\n\n"
-        f"👤 <b>Full Name:</b> {application['full_name']}\n"
-        f"🎂 <b>Age:</b> {application['age']}\n"
-        f"📞 <b>Phone:</b> {application['phone']}\n"
-        f"💬 <b>Comment:</b> {comment_text}\n\n"
-        f"🆔 <b>Application ID:</b> <code>{application_id}</code>\n"
-        f"🕐 <b>Submitted:</b> {application['created_at']}\n"
-        f"🔗 <b>Telegram User ID:</b> <code>{application['telegram_user_id']}</code>"
+        "📋 <b>Деталі заявки</b>\n\n"
+        f"👤 <b>ПІБ:</b> {application['full_name']}\n"
+        f"🎂 <b>Вік:</b> {application['age']}\n"
+        f"📞 <b>Телефон:</b> {application['phone']}\n"
+        f"💬 <b>Коментар:</b> {comment_text}\n\n"
+        f"🆔 <b>ID заявки:</b> <code>{application_id}</code>\n"
+        f"🕐 <b>Надіслано:</b> {application['created_at']}\n"
+        f"🔗 <b>Telegram ID користувача:</b> <code>{application['telegram_user_id']}</code>"
     )
 
     await callback.message.answer(  # type: ignore[union-attr]
@@ -78,13 +78,13 @@ async def list_applications_callback(callback: CallbackQuery) -> None:
 
     if not applications:
         await callback.message.answer(  # type: ignore[union-attr]
-            "📭 No applications have been submitted yet."
+            "📭 Заявок ще не надходило."
         )
         return
 
     await callback.message.answer(  # type: ignore[union-attr]
-        f"📋 <b>All Applications</b> ({len(applications)} total)\n\n"
-        "Select a candidate to view their details:",
+        f"📋 <b>Усі заявки</b> ({len(applications)} загалом)\n\n"
+        "Оберіть кандидата, щоб переглянути деталі:",
         parse_mode="HTML",
         reply_markup=applications_list_keyboard(applications),
     )

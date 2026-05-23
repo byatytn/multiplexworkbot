@@ -18,8 +18,8 @@ async def start_application(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     await state.set_state(ApplicationForm.full_name)
     await callback.message.answer(  # type: ignore[union-attr]
-        "📝 <b>Let's fill in your application!</b>\n\n"
-        "First, please enter your <b>full name</b>:",
+        "📝 <b>Давайте заповнимо вашу анкету!</b>\n\n"
+        "Будь ласка, введіть ваше <b>повне ім'я</b>:",
         parse_mode="HTML",
     )
 
@@ -32,14 +32,14 @@ async def start_application(callback: CallbackQuery, state: FSMContext) -> None:
 async def process_full_name(message: Message, state: FSMContext) -> None:
     name = (message.text or "").strip()
     if not name:
-        await message.answer("⚠️ Please enter your full name.")
+        await message.answer("⚠️ Будь ласка, введіть ваше повне ім'я.")
         return
 
     await state.update_data(full_name=name)
     await state.set_state(ApplicationForm.age)
     await message.answer(
-        f"👍 Nice to meet you, <b>{name}</b>!\n\n"
-        "🎂 How old are you? Please enter your <b>age</b>:",
+        f"👍 Приємно познайомитися, <b>{name}</b>!\n\n"
+        "🎂 Скільки вам років? Будь ласка, введіть ваш <b>вік</b>:",
         parse_mode="HTML",
     )
 
@@ -52,18 +52,18 @@ async def process_full_name(message: Message, state: FSMContext) -> None:
 async def process_age(message: Message, state: FSMContext) -> None:
     raw = (message.text or "").strip()
     if not raw.isdigit():
-        await message.answer("⚠️ Age must be a number. Please enter a valid age:")
+        await message.answer("⚠️ Вік повинен бути числом. Будь ласка, введіть коректний вік:")
         return
 
     age = int(raw)
     if age < 16 or age > 80:
-        await message.answer("⚠️ Please enter a realistic age (16–80):")
+        await message.answer("⚠️ Будь ласка, введіть реальний вік (16–80):")
         return
 
     await state.update_data(age=age)
     await state.set_state(ApplicationForm.phone)
     await message.answer(
-        "📞 Please enter your <b>phone number</b> (e.g. +380XXXXXXXXX):",
+        "📞 Будь ласка, введіть ваш <b>номер телефону</b> (наприклад, +380XXXXXXXXX):",
         parse_mode="HTML",
     )
 
@@ -76,13 +76,13 @@ async def process_age(message: Message, state: FSMContext) -> None:
 async def process_phone(message: Message, state: FSMContext) -> None:
     phone = (message.text or "").strip()
     if not phone:
-        await message.answer("⚠️ Phone number cannot be empty. Please enter your phone:")
+        await message.answer("⚠️ Номер телефону не може бути порожнім. Будь ласка, введіть ваш номер:")
         return
 
     await state.update_data(phone=phone)
     await state.set_state(ApplicationForm.comment)
     await message.answer(
-        "💬 Do you have anything to add? Enter a short <b>comment</b> or press Skip:",
+        "💬 Хочете щось додати? Введіть короткий <b>коментар</b> або натисніть «Пропустити»:",
         parse_mode="HTML",
         reply_markup=skip_comment_keyboard(),
     )
@@ -134,9 +134,9 @@ async def _finalize_application(
         )
 
         await message.answer(
-            "✅ <b>Thank you! Your application has been sent 🎬</b>\n\n"
-            "Our team will review it and get back to you soon. "
-            "Good luck! 🍿",
+            "✅ <b>Дякуємо! Вашу заявку надіслано 🎬</b>\n\n"
+            "Наша команда розгляне її та зв'яжеться з вами найближчим часом. "
+            "Бажаємо успіху! 🍿",
             parse_mode="HTML",
         )
 
@@ -146,6 +146,6 @@ async def _finalize_application(
     except Exception as e:
         print(f"[ApplicationError] Failed to save application: {e}")
         await message.answer(
-            "❌ Something went wrong while submitting your application. "
-            "Please try again later or contact us directly.",
+            "❌ Під час надсилання заявки сталася помилка. "
+            "Будь ласка, спробуйте ще раз або зв'яжіться з нами безпосередньо.",
         )

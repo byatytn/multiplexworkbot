@@ -7,7 +7,7 @@ def start_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="🎬 Apply for a Job",
+                    text="🎬 Подати заявку на роботу",
                     callback_data="apply_job",
                 )
             ]
@@ -21,7 +21,7 @@ def skip_comment_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="⏭ Skip",
+                    text="⏭ Пропустити",
                     callback_data="skip_comment",
                 )
             ]
@@ -55,7 +55,7 @@ def application_detail_keyboard(application_id: str) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="📋 All Applications",
+                    text="📋 Усі заявки",
                     callback_data="list_applications",
                 )
             ]

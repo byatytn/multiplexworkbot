@@ -18,13 +18,13 @@ async def notify_admins(bot: Bot, application_id: str) -> None:
 
     comment_text = application.get("comment") or "—"
     message_text = (
-        "📋 <b>New Job Application</b>\n\n"
-        f"👤 <b>Full Name:</b> {application['full_name']}\n"
-        f"🎂 <b>Age:</b> {application['age']}\n"
-        f"📞 <b>Phone:</b> {application['phone']}\n"
-        f"💬 <b>Comment:</b> {comment_text}\n\n"
-        f"🆔 <b>Application ID:</b> <code>{application_id}</code>\n"
-        f"🕐 <b>Submitted:</b> {application['created_at']}"
+        "📋 <b>Нова заявка на роботу</b>\n\n"
+        f"👤 <b>ПІБ:</b> {application['full_name']}\n"
+        f"🎂 <b>Вік:</b> {application['age']}\n"
+        f"📞 <b>Телефон:</b> {application['phone']}\n"
+        f"💬 <b>Коментар:</b> {comment_text}\n\n"
+        f"🆔 <b>ID заявки:</b> <code>{application_id}</code>\n"
+        f"🕐 <b>Надіслано:</b> {application['created_at']}"
     )
 
     keyboard = application_detail_keyboard(application_id)
@@ -38,5 +38,4 @@ async def notify_admins(bot: Bot, application_id: str) -> None:
                 reply_markup=keyboard,
             )
         except Exception as e:
-            # Log but don't crash if one admin cannot be reached
-            print(f"[AdminNotify] Failed to notify admin {admin.get('telegram_id')}: {e}")
+            print(f"[AdminNotify] Не вдалося надіслати повідомлення адміну {admin.get('telegram_id')}: {e}")

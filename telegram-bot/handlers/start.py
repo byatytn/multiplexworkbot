@@ -14,11 +14,11 @@ async def cmd_start(message: Message) -> None:
     """
     await message.answer(
         text=(
-            "🎬 <b>Welcome to Multiplex Cinema!</b>\n\n"
-            "We're always looking for passionate people to join our team. "
-            "If you love cinema and want to be part of something exciting, "
-            "we'd love to hear from you!\n\n"
-            "Press the button below to submit your application. 👇"
+            "🎬 <b>Ласкаво просимо до Multiplex Cinema!</b>\n\n"
+            "Ми завжди шукаємо захоплених людей, які хочуть приєднатися до нашої команди. "
+            "Якщо ви любите кіно і хочете бути частиною чогось особливого — "
+            "ми раді почути від вас!\n\n"
+            "Натисніть кнопку нижче, щоб подати заявку. 👇"
         ),
         parse_mode="HTML",
         reply_markup=start_keyboard(),
